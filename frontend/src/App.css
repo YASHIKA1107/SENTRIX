@@ -1,5 +1,5 @@
 .app {
-  max-width: 640px;
+  max-width: 860px;
   margin: 80px auto;
   padding: 0 24px;
   text-align: center;
@@ -38,4 +38,303 @@
 .status-not-connected {
   background-color: #fdecea;
   color: #c0392b;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stage 4: analyzer interface (added below the original Stage 1 rules) */
+/* ------------------------------------------------------------------ */
+
+.panel {
+  margin-top: 32px;
+  padding: 24px;
+  background-color: #ffffff;
+  border: 1px solid #e3e3e8;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.panel-title {
+  display: block;
+  margin-bottom: 10px;
+  font-weight: 600;
+  color: #1a1a2e;
+}
+
+.email-input {
+  width: 100%;
+  min-height: 260px;
+  padding: 12px;
+  border: 1px solid #c9c9d1;
+  border-radius: 6px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9rem;
+  resize: vertical;
+}
+
+.email-input:focus {
+  outline: 2px solid #1a1a2e;
+  outline-offset: 1px;
+}
+
+.analyze-button {
+  margin-top: 14px;
+  padding: 10px 22px;
+  background-color: #1a1a2e;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.analyze-button:hover:not(:disabled) {
+  background-color: #2d2d4a;
+}
+
+.analyze-button:disabled {
+  background-color: #8a8a99;
+  cursor: not-allowed;
+}
+
+.error-message {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  background-color: #fdecea;
+  color: #c0392b;
+  border-radius: 6px;
+}
+
+/* ---- Results ---- */
+
+.result h2 {
+  margin: 0 0 16px;
+  color: #1a1a2e;
+}
+
+.result h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  color: #1a1a2e;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e3e3e8;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-label {
+  font-size: 0.85rem;
+  color: #555;
+}
+
+.summary-value {
+  font-size: 2.2rem;
+  font-weight: 700;
+  color: #1a1a2e;
+}
+
+.classification {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.class-phishing {
+  background-color: #fdecea;
+  color: #c0392b;
+}
+
+.class-suspicious {
+  background-color: #fff4e0;
+  color: #b26a00;
+}
+
+.class-neutral {
+  background-color: #f0f0f0;
+  color: #444;
+}
+
+.result-block {
+  margin-bottom: 20px;
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.plain-list li {
+  margin-bottom: 6px;
+  word-break: break-word;
+}
+
+.result code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9rem;
+}
+
+.muted {
+  color: #666;
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+.auth-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.auth-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-label {
+  font-weight: 600;
+  color: #1a1a2e;
+}
+
+.auth-status {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  background-color: #f0f0f0;
+  color: #555;
+}
+
+.auth-verified {
+  background-color: #e6f7ec;
+  color: #1e7e34;
+}
+
+.auth-failed {
+  background-color: #fdecea;
+  color: #c0392b;
+}
+
+.auth-unavailable {
+  background-color: #f0f0f0;
+  color: #555;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stage 8: analysis history                                            */
+/* ------------------------------------------------------------------ */
+
+.history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.history-header h2 {
+  margin: 0;
+}
+
+.history-refresh {
+  margin-top: 0;
+}
+
+.history-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  background-color: #ffffff;
+  border: 1px solid #e3e3e8;
+  border-radius: 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  background-color: #f7f7fa;
+  border-color: #1a1a2e;
+}
+
+.history-item:focus-visible {
+  outline: 2px solid #1a1a2e;
+  outline-offset: 2px;
+}
+
+.history-item-selected {
+  border-color: #1a1a2e;
+  background-color: #eeeef4;
+  box-shadow: 0 0 0 1px #1a1a2e;
+}
+
+.history-hint {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.history-detail-status {
+  margin: 8px 0 0;
+}
+
+.history-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.classification.history-badge {
+  padding: 3px 10px;
+  font-size: 0.85rem;
+}
+
+.history-score {
+  font-weight: 700;
+  color: #1a1a2e;
+}
+
+.history-subject {
+  font-weight: 600;
+  color: #1a1a2e;
+  word-break: break-word;
+}
+
+.history-sender {
+  word-break: break-word;
+}
+
+.history-detail {
+  margin: 16px 0 0;
+  padding: 16px;
+  background-color: #f7f7fa;
+  border-radius: 8px;
 }

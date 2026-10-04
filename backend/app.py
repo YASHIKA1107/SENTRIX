@@ -22,6 +22,8 @@ from models.database import (
 )
 from detection.engine import analyze_email
 from detection.report import build_report, compute_email_hash
+from detection.explainer import build_evidence
+from detection.llm_client import ERROR_MESSAGES, generate_explanation
 
 app = Flask(__name__)
 
@@ -180,6 +182,93 @@ def report():
         }), 500
 
     return jsonify(forensic_report)
+
+
+@app.route("/explain", methods=["POST"])
+def explain():
+    """
+    Stage 10: on-demand AI explanation of an analysis.
+
+    Expects the same JSON body as /analyze: { "raw_email": "..." }
+
+    How it works:
+      1. Runs the SAME deterministic analysis as /analyze (analyze_email).
+      2. Builds a small SANITIZED evidence summary from that result
+         (detection/explainer.py): no raw email, subject, full email
+         addresses, URL paths, or private/exact IPs.
+      3. Sends ONLY that evidence to the language model
+         (detection/llm_client.py) and gets back plain-language text.
+      4. Returns the text together with a READ-ONLY summary of SENTRIX's own
+         result.
+
+    The AI only explains. Its output is never used to change the
+    classification, risk score, history or reports - the "analysis" values
+    below come straight from analyze_email(), and nothing from the AI reply
+    is merged into them. This route does not save anything to the database.
+
+    If the AI is not configured or fails, the reply is still HTTP 200 with
+    "ok": false and a fixed, safe error code - SENTRIX's own analysis is
+    unaffected (use /analyze for it). Invalid requests get the same 400
+    errors as /analyze and /report.
+    """
+    body = request.get_json(silent=True)
+
+    if not isinstance(body, dict) or "raw_email" not in body:
+        return jsonify({
+            "error": "Request body must be JSON with a 'raw_email' field."
+        }), 400
+
+    raw_email = body["raw_email"]
+
+    if not isinstance(raw_email, str) or not raw_email.strip():
+        return jsonify({
+            "error": "'raw_email' must be a non-empty string."
+        }), 400
+
+    try:
+        analysis = analyze_email(raw_email)
+    except Exception as error:
+        return jsonify({
+            "error": "Failed to analyze the provided email.",
+            "message": str(error)
+        }), 500
+
+    # Read-only summary of SENTRIX's own result (never taken from the AI).
+    analysis_summary = {
+        "classification": analysis.get("classification"),
+        "risk_score": analysis.get("risk_score"),
+        "risk_score_type": analysis.get("risk_score_type"),
+    }
+
+    try:
+        evidence = build_evidence(analysis)       # sanitized; no raw email
+        llm_result = generate_explanation(evidence)  # never raises
+    except Exception:
+        # These functions are written not to raise; this is a last safety net
+        # so the AI side can never break the endpoint.
+        llm_result = {
+            "ok": False,
+            "provider": None,
+            "model": None,
+            "explanation": None,
+            "error": {
+                "code": "unexpected_error",
+                "message": ERROR_MESSAGES["unexpected_error"],
+            },
+        }
+
+    succeeded = bool(llm_result.get("ok"))
+    response = jsonify({
+        "ok": succeeded,
+        "ai_generated": succeeded,
+        "provider": llm_result.get("provider"),
+        "model": llm_result.get("model"),
+        "analysis": analysis_summary,
+        "explanation": llm_result.get("explanation"),
+        "error": llm_result.get("error"),
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/history", methods=["GET"])

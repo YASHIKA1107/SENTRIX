@@ -9,6 +9,7 @@ import "./App.css";
 const BACKEND_URL = "http://127.0.0.1:5000";
 const ANALYZE_URL = `${BACKEND_URL}/analyze`;
 const REPORT_URL = `${BACKEND_URL}/report`;
+const EXPLAIN_URL = `${BACKEND_URL}/explain`;
 const HISTORY_URL = `${BACKEND_URL}/history`;
 
 // Decides which colour style a classification gets. The classification TEXT
@@ -21,14 +22,39 @@ function classificationClass(classification) {
   return "class-neutral";
 }
 
+// Which severity accent (CSS class "sev-...") a classification belongs to.
+function severityKey(classification) {
+  if (classification === "phishing") return "phishing";
+  if (classification === "suspicious") return "suspicious";
+  return "neutral";
+}
+
+// Small shield logo for the top bar (drawn inline, so no image file is needed).
+function BrandMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path
+        d="M16 2.5 5 6.6v8.2c0 6.6 4.5 11.5 11 14.7 6.5-3.2 11-8.1 11-14.7V6.6L16 2.5Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d="m11 16.2 3.6 3.6 6.6-7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 // Shows one titled list (URLs, domains, IPs, hostnames, timestamps...), or a
 // short message if empty.
 function IndicatorList({ title, items }) {
+  const count = items && items.length ? items.length : 0;
   return (
     <div className="result-block">
-      <h3>{title}</h3>
-      {items && items.length > 0 ? (
-        <ul className="plain-list">
+      <h3>
+        <span>{title}</span> <span className="count">{count}</span>
+      </h3>
+      {count > 0 ? (
+        <ul className="plain-list indicator-list">
           {items.map((item) => (
             <li key={item}>
               <code>{item}</code>
@@ -44,12 +70,21 @@ function IndicatorList({ title, items }) {
 
 // Shows one authentication check (SPF / DKIM / DMARC) with its status.
 // The backend reports: "verified", "failed" or "unavailable".
-function AuthItem({ label, value }) {
+const AUTH_HINTS = {
+  SPF: "Is the sending server allowed to send for this domain?",
+  DKIM: "Is the message signature present and valid?",
+  DMARC: "Does the message pass the domain's DMARC policy?",
+};
+
+function AuthItem({ label, value, showHint = false }) {
   const status = value ?? "not returned";
   return (
     <div className="auth-item">
       <span className="auth-label">{label}</span>
       <span className={`auth-status auth-${status}`}>{status}</span>
+      {showHint && AUTH_HINTS[label] && (
+        <span className="auth-hint muted small">{AUTH_HINTS[label]}</span>
+      )}
     </div>
   );
 }
@@ -90,32 +125,48 @@ function ispAndOrganization(item) {
   return parts.length > 0 ? parts.join(" / ") : "Unavailable";
 }
 
-function IPIntelligenceSection({ items }) {
+function IPIntelligenceSection({ items, asCard = false }) {
+  const Heading = asCard ? "h2" : "h3";
   return (
     <div className="result-block">
-      <h3>IP Source Intelligence</h3>
+      {asCard ? (
+        <div className="card-head">
+          <Heading className="card-title">IP Source Intelligence</Heading>
+        </div>
+      ) : (
+        <Heading>IP Source Intelligence</Heading>
+      )}
       {items && items.length > 0 ? (
-        <ul className="plain-list">
+        <div className="ip-grid">
           {items.map((item) => (
-            <li key={item.ip}>
-              <code>{item.ip}</code>
-              <br />
-              <strong>Type:</strong> {IP_TYPE_LABELS[item.type] || orUnavailable(item.type)}
-              <br />
-              <strong>Country:</strong> {orUnavailable(item.country)}
-              <br />
-              <strong>Region:</strong> {orUnavailable(item.region)}
-              <br />
-              <strong>City:</strong> {orUnavailable(item.city)}
-              <br />
-              <strong>ISP / Organization:</strong> {ispAndOrganization(item)}
-              <br />
-              <strong>ASN:</strong> {orUnavailable(item.asn)}
-              <br />
-              <strong>Status:</strong> {IP_STATUS_LABELS[item.status] || orUnavailable(item.status)}
-            </li>
+            <div className="ip-card" key={item.ip}>
+              <div className="ip-card-head">
+                <code>{item.ip}</code>
+                <span className={`badge ${IP_TYPE_LABELS[item.type] ? `badge-${item.type}` : ""}`}>
+                  {IP_TYPE_LABELS[item.type] || orUnavailable(item.type)}
+                </span>
+              </div>
+              <p className="kv-row">
+                <strong>Country:</strong> {orUnavailable(item.country)}
+              </p>
+              <p className="kv-row">
+                <strong>Region:</strong> {orUnavailable(item.region)}
+              </p>
+              <p className="kv-row">
+                <strong>City:</strong> {orUnavailable(item.city)}
+              </p>
+              <p className="kv-row">
+                <strong>ISP / Organization:</strong> {ispAndOrganization(item)}
+              </p>
+              <p className="kv-row">
+                <strong>ASN:</strong> {orUnavailable(item.asn)}
+              </p>
+              <p className="kv-row">
+                <strong>Status:</strong> {IP_STATUS_LABELS[item.status] || orUnavailable(item.status)}
+              </p>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : (
         <p className="muted">No IP addresses to look up.</p>
       )}
@@ -126,66 +177,82 @@ function IPIntelligenceSection({ items }) {
 // Stage 5: shows the Received-header forensic summary.
 // Stage 6: also shows IP Source Intelligence.
 function ForensicsSection({ forensics }) {
+  const ipItems = forensics ? forensics.ip_intelligence : undefined;
+  const hasIpItems = Array.isArray(ipItems) && ipItems.length > 0;
+
   if (!forensics || !forensics.available) {
     return (
-      <div className="result-block">
-        <h3>Header Forensics</h3>
-        <p className="muted">
-          No "Received:" headers were found in this email, so no relay
-          path could be reconstructed.
-        </p>
+      <>
+        <section className="panel">
+          <div className="card-head">
+            <h2 className="card-title">Header Forensics</h2>
+          </div>
+          <p className="muted">
+            No "Received:" headers were found in this email, so no relay
+            path could be reconstructed.
+          </p>
+        </section>
         {/* IPs can still come from the email body, so show them if present. */}
-        {forensics &&
-          forensics.ip_intelligence &&
-          forensics.ip_intelligence.length > 0 && (
-            <IPIntelligenceSection items={forensics.ip_intelligence} />
-          )}
-      </div>
+        {hasIpItems && (
+          <section className="panel">
+            <IPIntelligenceSection items={ipItems} asCard />
+          </section>
+        )}
+      </>
     );
   }
 
   const headers = forensics.headers || {};
 
   return (
-    <div className="result-block">
-      <h3>Header Forensics</h3>
-      <p>
-        <strong>Received headers found:</strong> {forensics.received_count}
-      </p>
+    <>
+      <section className="panel">
+        <div className="card-head">
+          <h2 className="card-title">Header Forensics</h2>
+        </div>
+        <div className="result-block">
+          <p className="kv-row">
+            <strong>Received headers found:</strong> {forensics.received_count}
+          </p>
+          {headers.reply_to && (
+            <p className="kv-row">
+              <strong>Reply-To:</strong> {headers.reply_to}
+            </p>
+          )}
+          {headers.return_path && (
+            <p className="kv-row">
+              <strong>Return-Path:</strong> {headers.return_path}
+            </p>
+          )}
+          {headers.message_id && (
+            <p className="kv-row">
+              <strong>Message-ID:</strong> {headers.message_id}
+            </p>
+          )}
+          {headers.date && (
+            <p className="kv-row">
+              <strong>Date:</strong> {headers.date}
+            </p>
+          )}
+          {headers.user_agent && (
+            <p className="kv-row">
+              <strong>User-Agent / Mailer:</strong> {headers.user_agent}
+            </p>
+          )}
+        </div>
 
-      <IndicatorList title="Relay IP Addresses" items={forensics.ips} />
-      <IndicatorList title="Relay Hostnames" items={forensics.hostnames} />
-      <IndicatorList title="Relay Timestamps" items={forensics.timestamps} />
+        <div className="three-col">
+          <IndicatorList title="Relay IP Addresses" items={forensics.ips} />
+          <IndicatorList title="Relay Hostnames" items={forensics.hostnames} />
+          <IndicatorList title="Relay Timestamps" items={forensics.timestamps} />
+        </div>
+      </section>
 
       {/* Stage 6 */}
-      <IPIntelligenceSection items={forensics.ip_intelligence} />
-
-      {headers.reply_to && (
-        <p>
-          <strong>Reply-To:</strong> {headers.reply_to}
-        </p>
-      )}
-      {headers.return_path && (
-        <p>
-          <strong>Return-Path:</strong> {headers.return_path}
-        </p>
-      )}
-      {headers.message_id && (
-        <p>
-          <strong>Message-ID:</strong> {headers.message_id}
-        </p>
-      )}
-      {headers.date && (
-        <p>
-          <strong>Date:</strong> {headers.date}
-        </p>
-      )}
-      {headers.user_agent && (
-        <p>
-          <strong>User-Agent / Mailer:</strong> {headers.user_agent}
-        </p>
-      )}
-    </div>
+      <section className="panel">
+        <IPIntelligenceSection items={forensics.ip_intelligence} asCard />
+      </section>
+    </>
   );
 }
 
@@ -196,7 +263,7 @@ function ForensicsSection({ forensics }) {
 // Shows a label and a value; a missing value is shown as "Unavailable".
 function ReportField({ label, value }) {
   return (
-    <p>
+    <p className="kv-row">
       <strong>{label}:</strong> {orUnavailable(value)}
     </p>
   );
@@ -206,9 +273,7 @@ function ReportField({ label, value }) {
 function ReportStringList({ title, items }) {
   return (
     <>
-      <p>
-        <strong>{title}:</strong>
-      </p>
+      <p className="list-label">{title}:</p>
       {items && items.length > 0 ? (
         <ul className="plain-list">
           {items.map((item, index) => (
@@ -266,7 +331,7 @@ function ForensicReport({ report }) {
         <h3>Report Metadata</h3>
         <ReportField label="Report ID" value={metadata.report_id} />
         <ReportField label="Generated (UTC)" value={metadata.generated_at} />
-        <p>
+        <p className="kv-row">
           <strong>Email {metadata.hash_algorithm || "SHA-256"}:</strong>{" "}
           <code style={{ wordBreak: "break-all" }}>
             {orUnavailable(metadata.email_sha256)}
@@ -355,16 +420,18 @@ function ForensicReport({ report }) {
       {/* Export */}
       <div className="result-block">
         <h3>Export</h3>
-        <button className="analyze-button" onClick={handleDownload}>
-          Download JSON
-        </button>{" "}
-        <button className="analyze-button" onClick={handleCopy}>
-          Copy JSON
-        </button>
+        <div className="button-row">
+          <button className="analyze-button" onClick={handleDownload}>
+            Download JSON
+          </button>
+          <button className="analyze-button btn-secondary" onClick={handleCopy}>
+            Copy JSON
+          </button>
+        </div>
         {copyStatus && <p className="muted small">{copyStatus}</p>}
         <details>
           <summary>View raw report JSON</summary>
-          <pre style={{ overflowX: "auto", maxHeight: "24rem" }}>{reportJson}</pre>
+          <pre className="json-view" style={{ overflowX: "auto", maxHeight: "24rem" }}>{reportJson}</pre>
         </details>
       </div>
     </div>
@@ -412,7 +479,7 @@ function HistoryDetail({ record, onClose }) {
       <ReportField label="Classification" value={record.classification} />
       <ReportField label="Risk score" value={record.risk_score} />
       <ReportField label="Created" value={formatDateTime(record.created_at)} />
-      <p>
+      <p className="kv-row">
         <strong>Email SHA-256:</strong>{" "}
         <code style={{ wordBreak: "break-all" }}>
           {orUnavailable(record.email_sha256)}
@@ -423,7 +490,7 @@ function HistoryDetail({ record, onClose }) {
         email's SHA-256 hash are saved, so the full evidence is not available
         here. Analyze the email again to see it.
       </p>
-      <button className="analyze-button" onClick={onClose}>
+      <button className="analyze-button btn-secondary" onClick={onClose}>
         Close
       </button>
     </div>
@@ -446,9 +513,9 @@ function HistorySection({
   return (
     <div className="result">
       <div className="history-header">
-        <h2>Analysis History</h2>
+        <h2 className="card-title">Analysis History</h2>
         <button
-          className="analyze-button history-refresh"
+          className="analyze-button btn-secondary history-refresh"
           onClick={onRefresh}
           disabled={loading}
         >
@@ -472,7 +539,7 @@ function HistorySection({
                 <li key={record.id}>
                   <button
                     type="button"
-                    className={`history-item ${isOpen ? "history-item-selected" : ""}`}
+                    className={`history-item sev-${severityKey(record.classification)} ${isOpen ? "history-item-selected" : ""}`}
                     onClick={() => onSelect(record.id)}
                     aria-expanded={isOpen}
                   >
@@ -487,9 +554,6 @@ function HistorySection({
                       <span className="history-score">
                         {orUnavailable(record.risk_score)}
                       </span>
-                      <span className="history-hint">
-                        {isOpen ? "Hide details \u25B2" : "View details \u25BC"}
-                      </span>
                     </span>
                     <span className="history-subject">
                       {record.subject || "(no subject)"}
@@ -497,8 +561,13 @@ function HistorySection({
                     <span className="history-sender muted small">
                       {record.sender || "(no sender)"}
                     </span>
-                    <span className="history-date muted small">
-                      {formatDateTime(record.created_at)}
+                    <span className="history-bottom">
+                      <span className="history-date muted small">
+                        {formatDateTime(record.created_at)}
+                      </span>
+                      <span className="history-hint">
+                        {isOpen ? "Hide details \u25B2" : "View details \u25BC"}
+                      </span>
                     </span>
                   </button>
 
@@ -546,34 +615,38 @@ function MLSection({ result }) {
   const scoreType = SCORE_TYPE_LABELS[result.risk_score_type] || orUnavailable(result.risk_score_type);
 
   return (
-    <div className="result-block">
-      <h3>ML Threat Detection</h3>
-      <p>
-        <strong>Model:</strong> {modelName}
-      </p>
-      <p>
-        <strong>Status:</strong> {ml.available ? "Available" : "Unavailable"}
-      </p>
+    <section className="panel">
+      <div className="card-head">
+        <h2 className="card-title">ML Threat Detection</h2>
+      </div>
+      <div className="result-block">
+        <p className="kv-row">
+          <strong>Model:</strong> {modelName}
+        </p>
+        <p className="kv-row">
+          <strong>Status:</strong> {ml.available ? "Available" : "Unavailable"}
+        </p>
 
-      {ml.available ? (
-        <>
-          <p>
-            <strong>ML assessment:</strong> {orUnavailable(ml.classification)}
-          </p>
-          <p>
-            <strong>ML score:</strong> {orUnavailable(ml.score)}/100
-          </p>
-        </>
-      ) : (
-        <p className="muted">Using rule-based detection.</p>
-      )}
+        {ml.available ? (
+          <>
+            <p className="kv-row">
+              <strong>ML assessment:</strong> {orUnavailable(ml.classification)}
+            </p>
+            <p className="kv-row">
+              <strong>ML score:</strong> {orUnavailable(ml.score)}/100
+            </p>
+          </>
+        ) : (
+          <p className="muted">Using rule-based detection.</p>
+        )}
 
-      <p>
-        <strong>Overall SENTRIX Risk Score:</strong> {result.risk_score}/100
-      </p>
-      <p>
-        <strong>Score type:</strong> {scoreType}
-      </p>
+        <p className="kv-row">
+          <strong>Overall SENTRIX Risk Score:</strong> {result.risk_score}/100
+        </p>
+        <p className="kv-row">
+          <strong>Score type:</strong> {scoreType}
+        </p>
+      </div>
 
       {ml.available && (
         <p className="muted small">
@@ -586,37 +659,120 @@ function MLSection({ result }) {
         The ML score is an estimate from a model trained on a small demonstration
         dataset. It is an indicative signal, not a certainty or a guarantee.
       </p>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Stage 10: AI Explanation
+// ---------------------------------------------------------------------------
+
+// Turns the backend's fixed error code into a friendly sentence. The raw error
+// text is never shown - only this wording.
+function explanationUnavailableMessage(code) {
+  const base = "AI explanation is currently unavailable.";
+  if (["not_configured", "missing_api_key", "invalid_config"].includes(code)) {
+    return `${base} It has not been set up on this server yet.`;
+  }
+  if (["timeout", "network_error", "auth_error", "rate_limited", "api_error"].includes(code)) {
+    return `${base} The AI service is not responding right now. Please try again later.`;
+  }
+  if (["bad_response", "rejected_output"].includes(code)) {
+    return `${base} The AI reply could not be used.`;
+  }
+  return `${base} Please try again later.`;
+}
+
+// Text from the AI is shown as plain text only (React escapes it). Anything
+// that is not a non-empty string is shown as "Unavailable".
+function aiText(value) {
+  return typeof value === "string" && value.trim() ? value : "Unavailable";
+}
+
+// Shows the AI-written explanation. It is kept visually separate from the
+// SENTRIX score and classification, which come only from /analyze.
+function AIExplanation({ data }) {
+  const explanation = data.explanation || {};
+  const warningSigns = Array.isArray(explanation.warning_signs)
+    ? explanation.warning_signs.filter((item) => typeof item === "string" && item.trim())
+    : [];
+
+  return (
+    <div className="result">
+      <div className="card-head">
+        <h2 className="card-title">AI Explanation</h2>
+        <span className="badge badge-ai">AI-generated</span>
+      </div>
+      <p className="muted small card-note">
+        This text was written by an AI model from a privacy-filtered summary of
+        SENTRIX's analysis. It can be wrong and does not change the risk score or
+        classification above.
+      </p>
+
+      <div className="result-block">
+        <h3>Summary</h3>
+        <p>{aiText(explanation.summary)}</p>
+      </div>
+
+      <div className="result-block">
+        <h3>Warning Signs</h3>
+        {warningSigns.length > 0 ? (
+          <ul className="plain-list">
+            {warningSigns.map((sign, index) => (
+              <li key={index}>{sign}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">No specific warning signs were listed.</p>
+        )}
+      </div>
+
+      <div className="result-block">
+        <h3>Authentication</h3>
+        <p>{aiText(explanation.authentication_note)}</p>
+      </div>
+
+      <div className="result-block">
+        <h3>Evidence</h3>
+        <p>{aiText(explanation.evidence_summary)}</p>
+      </div>
+
+      <div className="result-block">
+        <h3>Safety Takeaway</h3>
+        <p>{aiText(explanation.safety_takeaway)}</p>
+      </div>
+
+      {(data.provider || data.model) && (
+        <p className="muted small">Generated by {data.model || data.provider}.</p>
+      )}
     </div>
   );
 }
 
-// Displays the full result returned by POST /analyze.
-function AnalysisResult({ result }) {
+// The headline result: classification, risk score and a few quick facts.
+// Every value here comes straight from the /analyze response.
+function VerdictCard({ result }) {
   const reasons = result.reasons || [];
   const indicators = result.indicators || {};
   const authentication = result.authentication || {};
-  const parsed = result.parsed || {};
+  const severity = severityKey(result.classification);
+  const score =
+    typeof result.risk_score === "number" ? Math.max(0, Math.min(100, result.risk_score)) : 0;
+  const countOf = (list) => (Array.isArray(list) ? list.length : 0);
 
   return (
-    <div className="result">
-      <h2>Analysis Result</h2>
+    <section className={`panel verdict sev-${severity}`}>
+      <div className="card-head">
+        <h2 className="card-title">Analysis Result</h2>
+        {result.history_id && (
+          <span className="muted small">Saved to history (ID {result.history_id}).</span>
+        )}
+      </div>
 
-      {/* Score + classification */}
       <div className="summary">
         <div className="summary-item">
-          <span className="summary-label">Risk Score</span>
-          <span className="summary-value">{result.risk_score}</span>
-          <span className="muted small">
-            {result.risk_score_type === "hybrid_rule_ml"
-              ? "Hybrid rule + ML score (0-100), not a probability."
-              : "Heuristic rule-based score (0-100), not a probability."}
-          </span>
-        </div>
-        <div className="summary-item">
           <span className="summary-label">Classification</span>
-          <span
-            className={`classification ${classificationClass(result.classification)}`}
-          >
+          <span className={`classification ${classificationClass(result.classification)}`}>
             {result.classification}
           </span>
           {result.classification === "no indicators found" && (
@@ -627,65 +783,159 @@ function AnalysisResult({ result }) {
             </span>
           )}
         </div>
+        <div className="summary-item">
+          <span className="summary-label">Risk Score</span>
+          <span className="score-line">
+            <span className="summary-value">{result.risk_score}</span>
+            <span className="score-max">/100</span>
+          </span>
+          <div className="meter" role="img" aria-label={`Risk score ${score} out of 100`}>
+            <div className="meter-fill" style={{ width: `${score}%` }} />
+          </div>
+          <span className="muted small">
+            {result.risk_score_type === "hybrid_rule_ml"
+              ? "Hybrid rule + ML score (0-100), not a probability."
+              : "Heuristic rule-based score (0-100), not a probability."}
+          </span>
+        </div>
       </div>
 
-      {/* Stage 9: ML threat detection */}
-      <MLSection result={result} />
-
-      {/* Reasons */}
-      <div className="result-block">
-        <h3>Reasons</h3>
-        {reasons.length > 0 ? (
-          <ul className="plain-list">
-            {reasons.map((reason) => (
-              <li key={reason.rule}>
-                <strong>{reason.rule}</strong> (+{reason.weight}): {reason.detail}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">No rules were triggered.</p>
-        )}
+      <div className="quick-stats">
+        <div className="stat">
+          <span className="stat-value">{reasons.length}</span>
+          <span className="stat-label">Rules triggered</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{countOf(indicators.urls)}</span>
+          <span className="stat-label">URLs found</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{countOf(indicators.domains)}</span>
+          <span className="stat-label">Domains found</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{countOf(indicators.ips)}</span>
+          <span className="stat-label">IPs in body</span>
+        </div>
+      </div>
+      <div className="quick-stats quick-stats-auth">
+        {["SPF", "DKIM", "DMARC"].map((name) => {
+          const status = authentication[name] ?? "not returned";
+          return (
+            <div className="stat" key={name}>
+              <span className={`auth-status auth-${status}`}>{status}</span>
+              <span className="stat-label">{name}</span>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Extracted indicators */}
-      <IndicatorList title="Extracted URLs" items={indicators.urls} />
-      <IndicatorList title="Extracted Domains" items={indicators.domains} />
-      <IndicatorList title="Extracted IP Addresses" items={indicators.ips} />
+      {result.save_warning && <p className="muted small">{result.save_warning}</p>}
+    </section>
+  );
+}
 
-      {/* Authentication */}
-      <div className="result-block">
-        <h3>Email Authentication</h3>
+// The supporting evidence, one card per topic. (Header forensics and IP
+// intelligence are rendered by ForensicsSection.)
+function EvidenceCards({ result }) {
+  const reasons = result.reasons || [];
+  const indicators = result.indicators || {};
+  const authentication = result.authentication || {};
+  const parsed = result.parsed || {};
+
+  return (
+    <>
+      <section className="panel">
+        <div className="card-head">
+          <h2 className="card-title">Detection Evidence</h2>
+        </div>
+        <div className="two-col">
+          <div className="result-block">
+            <h3>
+              <span>Reasons</span> <span className="count">{reasons.length}</span>
+            </h3>
+            {reasons.length > 0 ? (
+              <ul className="plain-list reason-list">
+                {reasons.map((reason) => (
+                  <li key={reason.rule}>
+                    <span className="weight-pill">+{reason.weight}</span>
+                    <span>
+                      <strong>{reason.rule}</strong>
+                      {reason.detail && <span className="reason-detail">{reason.detail}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">No rules were triggered.</p>
+            )}
+          </div>
+
+          <div className="result-block">
+            <h3>Parsed Email Details</h3>
+            <p className="kv-row">
+              <strong>Subject:</strong> {parsed.subject || <span className="muted">(none found)</span>}
+            </p>
+            <p className="kv-row">
+              <strong>Sender:</strong> {parsed.sender || <span className="muted">(none found)</span>}
+            </p>
+          </div>
+        </div>
+
+        <div className="three-col">
+          <IndicatorList title="Extracted URLs" items={indicators.urls} />
+          <IndicatorList title="Extracted Domains" items={indicators.domains} />
+          <IndicatorList title="Extracted IP Addresses" items={indicators.ips} />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="card-head">
+          <h2 className="card-title">Email Authentication</h2>
+        </div>
         <div className="auth-row">
-          <AuthItem label="SPF" value={authentication.SPF} />
-          <AuthItem label="DKIM" value={authentication.DKIM} />
-          <AuthItem label="DMARC" value={authentication.DMARC} />
+          <AuthItem label="SPF" value={authentication.SPF} showHint />
+          <AuthItem label="DKIM" value={authentication.DKIM} showHint />
+          <AuthItem label="DMARC" value={authentication.DMARC} showHint />
         </div>
         <p className="muted small">
           "unavailable" means the pasted email did not contain the headers
           needed to check it.
         </p>
-      </div>
+      </section>
 
-      {/* Parsed fields */}
-      <div className="result-block">
-        <h3>Parsed Email Details</h3>
-        <p>
-          <strong>Subject:</strong> {parsed.subject || <span className="muted">(none found)</span>}
-        </p>
-        <p>
-          <strong>Sender:</strong> {parsed.sender || <span className="muted">(none found)</span>}
-        </p>
-      </div>
+      {/* Stage 9: ML threat detection */}
+      <MLSection result={result} />
 
       {/* Stage 5 + 6: header forensics and IP source intelligence */}
       <ForensicsSection forensics={result.forensics} />
+    </>
+  );
+}
 
-      {result.history_id && (
-        <p className="muted small">Saved to history (ID {result.history_id}).</p>
-      )}
-      {result.save_warning && <p className="muted small">{result.save_warning}</p>}
-    </div>
+// Shown before the first analysis, so a first-time user knows what to do.
+function EmptyState() {
+  return (
+    <section className="panel empty-state">
+      <div className="card-head">
+        <h2 className="card-title">How SENTRIX works</h2>
+      </div>
+      <ol className="steps">
+        <li>
+          <strong>Paste</strong> a complete raw email, including its headers, into the box above.
+        </li>
+        <li>
+          <strong>Analyze</strong> it to get a risk score from rule-based checks and a machine-learning
+          model, plus authentication, header and IP forensics.
+        </li>
+        <li>
+          <strong>Go deeper</strong> with an AI-written explanation or a downloadable forensic report.
+        </li>
+      </ol>
+      <p className="muted small">
+        Tip: in most mail apps the raw message is under "Show original" or "View message source".
+      </p>
+    </section>
   );
 }
 
@@ -706,6 +956,35 @@ function App() {
   const [report, setReport] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState("");
+
+  // Stage 10 state: the AI explanation of the CURRENT analysis (never saved anywhere).
+  const [explanation, setExplanation] = useState(null); // { explanation, provider, model }
+  const [explanationLoading, setExplanationLoading] = useState(false);
+  const [explanationError, setExplanationError] = useState("");
+  const explainRequestRef = useRef(0); // lets us ignore replies that arrive after a new analysis
+
+  // UI only: bring a newly generated explanation / report into view.
+  const explanationPanelRef = useRef(null);
+  const reportPanelRef = useRef(null);
+  useEffect(() => {
+    const el = explanationPanelRef.current;
+    if (explanation && el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "start" });
+    }
+  }, [explanation]);
+  const verdictAnchorRef = useRef(null);
+  useEffect(() => {
+    const el = verdictAnchorRef.current;
+    if (result && el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "start" });
+    }
+  }, [result]);
+  useEffect(() => {
+    const el = reportPanelRef.current;
+    if (report && el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "start" });
+    }
+  }, [report]);
 
   // Stage 8 state: analysis history.
   const [history, setHistory] = useState([]);
@@ -743,6 +1022,10 @@ function App() {
     setResult(null);
     setReport(null);
     setReportError("");
+    explainRequestRef.current += 1; // any explanation request still in flight is now out of date
+    setExplanation(null);
+    setExplanationError("");
+    setExplanationLoading(false);
 
     // 1. Validate: don't send an empty email.
     if (!rawEmail.trim()) {
@@ -863,6 +1146,54 @@ function App() {
     }
   }
 
+  // Stage 10: runs ONLY when the user clicks "Generate AI Explanation".
+  // The browser talks only to the SENTRIX backend; the backend decides what
+  // (privacy-filtered) information the AI service receives.
+  async function handleGenerateExplanation() {
+    const requestId = explainRequestRef.current + 1;
+    explainRequestRef.current = requestId;
+    setExplanation(null);
+    setExplanationError("");
+    setExplanationLoading(true);
+
+    try {
+      const response = await fetch(EXPLAIN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_email: analyzedEmail }),
+      });
+
+      let data = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+
+      if (requestId !== explainRequestRef.current) return; // a newer request or analysis took over
+
+      if (response.ok && data && data.ok === true && data.explanation && typeof data.explanation === "object") {
+        setExplanation({
+          explanation: data.explanation,
+          provider: typeof data.provider === "string" ? data.provider : "",
+          model: typeof data.model === "string" ? data.model : "",
+        });
+      } else {
+        const code = data && data.error && typeof data.error.code === "string" ? data.error.code : "";
+        setExplanationError(explanationUnavailableMessage(code));
+      }
+    } catch (err) {
+      if (requestId !== explainRequestRef.current) return;
+      setExplanationError(
+        err instanceof TypeError
+          ? "AI explanation is currently unavailable. Could not reach the SENTRIX backend."
+          : explanationUnavailableMessage("")
+      );
+    } finally {
+      if (requestId === explainRequestRef.current) setExplanationLoading(false);
+    }
+  }
+
   // Stage 8: closes the open history details.
   function handleCloseHistory() {
     latestSelectedRef.current = null;
@@ -914,82 +1245,178 @@ function App() {
 
   return (
     <div className="app">
-      <h1>Sentrix</h1>
-      <p className="tagline">
-        AI-Powered Email Threat Detection, GeoLocation and Forensic
-        Intelligence Platform
-      </p>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand">
+            <BrandMark />
+            <div>
+              <h1 className="brand-name">Sentrix</h1>
+              <p className="tagline">
+                AI-Powered Email Threat Detection, GeoLocation and Forensic
+                Intelligence Platform
+              </p>
+            </div>
+          </div>
 
-      {/*
-        This status line is a simple, visible proof that the frontend can
-        reach the backend.
-      */}
-      <p className={`status status-${backendStatus.replace(" ", "-")}`}>
-        Backend status: {backendStatus}
-      </p>
+          {/*
+            This status pill is a simple, visible proof that the frontend can
+            reach the backend.
+          */}
+          <p className={`status status-${backendStatus.replace(" ", "-")}`}>
+            Backend status: {backendStatus}
+          </p>
+        </div>
+      </header>
 
-      {/* ---------------- Analyzer ---------------- */}
-      <div className="panel">
-        <label htmlFor="raw-email" className="panel-title">
-          Paste a complete raw email (headers and body)
-        </label>
-        <textarea
-          id="raw-email"
-          className="email-input"
-          value={rawEmail}
-          onChange={(event) => setRawEmail(event.target.value)}
-          placeholder={"From: Name <sender@example.com>\nSubject: ...\n\nEmail body here..."}
-          disabled={loading}
-        />
-        <button
-          className="analyze-button"
-          onClick={handleAnalyze}
-          disabled={loading}
-        >
-          {loading ? "Analyzing..." : "Analyze Email"}
-        </button>
+      <div className="container">
+        <div className="layout">
+          <main className="main-col">
+            {/* ---------------- Analyzer ---------------- */}
+            <section className="panel analyzer">
+              <div className="card-head">
+                <h2 className="card-title">Analyze an email</h2>
+              </div>
+              <label htmlFor="raw-email" className="panel-title">
+                Paste a complete raw email (headers and body)
+              </label>
+              <p className="field-hint">
+                Include the full headers for the most complete analysis: authentication
+                results, relay path and IP intelligence.
+              </p>
+              <textarea
+                id="raw-email"
+                className="email-input"
+                value={rawEmail}
+                onChange={(event) => setRawEmail(event.target.value)}
+                placeholder={"From: Name <sender@example.com>\nSubject: ...\n\nEmail body here..."}
+                disabled={loading}
+              />
+              <div className="form-actions">
+                <button
+                  className="analyze-button btn-lg"
+                  onClick={handleAnalyze}
+                  disabled={loading}
+                >
+                  {loading ? "Analyzing..." : "Analyze Email"}
+                </button>
+                <span className="muted small">
+                  The raw email is not stored; only summary metadata is saved to history.
+                </span>
+              </div>
 
-        {error && <p className="error-message">{error}</p>}
+              {error && (
+                <p className="error-message" role="alert">
+                  {error}
+                </p>
+              )}
+            </section>
+
+            {!result && <EmptyState />}
+
+            {result && (
+              <>
+                <div className="scroll-anchor" ref={verdictAnchorRef}>
+                  <VerdictCard result={result} />
+                </div>
+
+                {/* Next steps: both actions run only when the user clicks. */}
+                <section className="panel">
+                  <div className="card-head">
+                    <h2 className="card-title">Next steps</h2>
+                  </div>
+                  <div className="actions-grid">
+                    {/* Stage 10: AI explanation (only when the user asks for it) */}
+                    <div className="action-tile action-ai">
+                      <h3 className="action-title">AI explanation</h3>
+                      <p className="muted small">
+                        A plain-language explanation of why this email was flagged. Your email
+                        is analyzed on the SENTRIX server; only a privacy-filtered summary is
+                        sent to the AI service.
+                      </p>
+                      <button
+                        className="analyze-button btn-ai"
+                        onClick={handleGenerateExplanation}
+                        disabled={explanationLoading}
+                        aria-busy={explanationLoading}
+                      >
+                        {explanationLoading
+                          ? "Generating..."
+                          : explanation
+                            ? "Regenerate AI Explanation"
+                            : "Generate AI Explanation"}
+                      </button>
+                      {explanationError && (
+                        <p className="error-message" role="alert">
+                          {explanationError}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Stage 7: forensic report */}
+                    <div className="action-tile">
+                      <h3 className="action-title">Forensic report</h3>
+                      <p className="muted small">
+                        A structured evidence package with the email's SHA-256 hash, which you
+                        can download or copy as JSON.
+                      </p>
+                      <button
+                        className="analyze-button"
+                        onClick={handleGenerateReport}
+                        disabled={reportLoading}
+                      >
+                        {reportLoading ? "Generating report..." : "Generate Forensic Report"}
+                      </button>
+                      {reportError && (
+                        <p className="error-message" role="alert">
+                          {reportError}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                {explanation && (
+                  <section className="panel ai-card" ref={explanationPanelRef}>
+                    <AIExplanation data={explanation} />
+                  </section>
+                )}
+
+                <EvidenceCards result={result} />
+
+                {report && (
+                  <section className="panel report-card" ref={reportPanelRef}>
+                    <ForensicReport report={report} />
+                  </section>
+                )}
+              </>
+            )}
+          </main>
+
+          {/* Stage 8: analysis history */}
+          <aside className="sidebar">
+            <div className="panel">
+              <HistorySection
+                history={history}
+                loaded={historyLoaded}
+                loading={historyLoading}
+                error={historyError}
+                selectedId={selectedHistoryId}
+                selected={selectedHistory}
+                detailLoading={selectedHistoryLoading}
+                selectedError={selectedHistoryError}
+                onRefresh={loadHistory}
+                onSelect={handleSelectHistory}
+                onCloseDetail={handleCloseHistory}
+              />
+            </div>
+          </aside>
+        </div>
       </div>
 
-      {result && (
-        <div className="panel">
-          <AnalysisResult result={result} />
-
-          {/* Stage 7: forensic report */}
-          <button
-            className="analyze-button"
-            onClick={handleGenerateReport}
-            disabled={reportLoading}
-          >
-            {reportLoading ? "Generating report..." : "Generate Forensic Report"}
-          </button>
-          {reportError && <p className="error-message">{reportError}</p>}
-        </div>
-      )}
-
-      {report && (
-        <div className="panel">
-          <ForensicReport report={report} />
-        </div>
-      )}
-
-      {/* Stage 8: analysis history */}
-      <div className="panel">
-        <HistorySection
-          history={history}
-          loaded={historyLoaded}
-          loading={historyLoading}
-          error={historyError}
-          selectedId={selectedHistoryId}
-          selected={selectedHistory}
-          detailLoading={selectedHistoryLoading}
-          selectedError={selectedHistoryError}
-          onRefresh={loadHistory}
-          onSelect={handleSelectHistory}
-          onCloseDetail={handleCloseHistory}
-        />
-      </div>
+      <footer className="site-footer">
+        SENTRIX is a college minor project. Scores and explanations are indicative
+        signals, not a guarantee that an email is safe or malicious.
+      </footer>
     </div>
   );
 }

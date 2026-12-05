@@ -6,7 +6,7 @@ import "./App.css";
 // BACKEND_URL is the ONLY place the Flask address is written. Everything else
 // (the health check and the analyze request) builds on it.
 // ---------------------------------------------------------------------------
-const BACKEND_URL = "http://127.0.0.1:5000";
+const BACKEND_URL = "https://sentrix-backend-ux6e.onrender.com";
 const ANALYZE_URL = `${BACKEND_URL}/analyze`;
 const REPORT_URL = `${BACKEND_URL}/report`;
 const EXPLAIN_URL = `${BACKEND_URL}/explain`;

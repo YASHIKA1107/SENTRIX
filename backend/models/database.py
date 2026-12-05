@@ -25,8 +25,12 @@ import sqlite3
 
 # Build an absolute path to the database file so this works no matter
 # which folder you run `python app.py` from.
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "..", "data", "sentrix.db")
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+
+os.makedirs(DATA_DIR, exist_ok=True)
+
+DB_PATH = os.path.join(DATA_DIR, "sentrix.db")
 
 # Safety limits for the history endpoints.
 DEFAULT_HISTORY_LIMIT = 50
